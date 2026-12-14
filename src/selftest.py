@@ -58,6 +58,12 @@ def check_operations():
     assert register_client(db, 1, "", "1", now)["ok"] is False
     assert register_client(db, 5005, "Анна", "+7 900 000-00-00", now)["created"] is True
 
+    assert not validate_order_lines(db, [{"item_id": 1, "quantity": True}])["ok"]
+    assert validate_order_lines(db, [{"item_id": 1, "quantity": 1}])["ok"]
+    assert not validate_order_lines(db, [{"item_id": 1, "quantity": 11}] * 2)["ok"]
+    before = db["orders"][6]["status_id"]
+    assert not update_order_status(db, 6, 999)["ok"]
+    assert db["orders"][6]["status_id"] == before
     assert validate_order_lines(db, [{"item_id": 99, "quantity": 1}])["ok"] is False
     assert validate_order_lines(db, [{"item_id": 7, "quantity": 1}])["ok"] is False
     merged = validate_order_lines(db, [{"item_id": 1, "quantity": 1}, {"item_id": 1, "quantity": 2}])

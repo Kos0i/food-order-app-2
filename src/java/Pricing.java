@@ -1,80 +1,69 @@
-import java.util.*;
 import java.math.*;
+import java.util.*;
 
 interface Discount {
-    double amount(List<OrderLine> lines, int delivered, double balance);
+    long amount(List<OrderLine> lines, int delivered, long balance);
 }
-
 abstract class PercentageDiscount implements Discount {
-    private final double rate;
-    PercentageDiscount(double rate) { this.rate = rate; }
-    protected double percent(double base) { return base * rate; }
-}
-
-class VolumeDiscount extends PercentageDiscount {
-    VolumeDiscount() { super(0.10); }
-    public double amount(List<OrderLine> lines, int delivered, double balance) {
-        double discount = 0;
-        for (OrderLine line : lines) {
-            if (line.quantity() >= 3) discount += percent(line.amount());
-        }
-        return discount;
+    private final int rate;
+    PercentageDiscount(int rate) { this.rate = rate; }
+    protected long percent(long base) {
+        return BigDecimal.valueOf(base).multiply(BigDecimal.valueOf(rate))
+            .movePointLeft(2).setScale(0, RoundingMode.HALF_EVEN).longValueExact();
     }
 }
-
+class VolumeDiscount extends PercentageDiscount {
+    VolumeDiscount() { super(10); }
+    public long amount(List<OrderLine> lines, int delivered, long balance) {
+        long eligible = 0;
+        for (OrderLine line : lines)
+            if (line.quantity() >= 3) eligible = Math.addExact(eligible, line.amount());
+        return percent(eligible);
+    }
+}
 class LoyaltyDiscount extends PercentageDiscount {
-    LoyaltyDiscount() { super(0.05); }
-    public double amount(List<OrderLine> lines, int delivered, double balance) {
+    LoyaltyDiscount() { super(5); }
+    public long amount(List<OrderLine> lines, int delivered, long balance) {
         return delivered >= 5 ? percent(balance) : 0;
     }
 }
-
-record Quote(double subtotal, List<Double> discounts, double total) {}
-
+record Quote(long subtotal, List<Long> discounts, long total) {}
 class Pricing {
     private final List<Discount> rules = List.of(new VolumeDiscount(), new LoyaltyDiscount());
-    private double money(double value) {
-        return new BigDecimal(value).setScale(2, RoundingMode.HALF_EVEN).doubleValue();
-    }
-    Quote calculate(List<OrderLine> lines, Client client, Collection<Order> orders) {
-        double subtotal = 0;
-        for (OrderLine line : lines) subtotal += line.amount();
-        int delivered = 0;
-        for (Order order : orders) {
-            if (order.client().id() == client.id() && order.status().id() == 5) delivered++;
-        }
-        double balance = subtotal;
-        List<Double> discounts = new ArrayList<>();
+    Quote calculate(List<OrderLine> lines, int delivered) {
+        long subtotal = 0;
+        for (OrderLine line : lines) subtotal = Math.addExact(subtotal, line.amount());
+        List<Long> amounts = new ArrayList<>();
+        long balance = subtotal;
         for (Discount rule : rules) {
-            double amount = rule.amount(lines, delivered, balance);
-            discounts.add(money(amount));
+            long amount = rule.amount(lines, delivered, balance);
+            amounts.add(amount);
             balance -= amount;
         }
-        return new Quote(money(subtotal), List.copyOf(discounts), money(balance));
+        return new Quote(subtotal, List.copyOf(amounts), balance);
     }
 }
-
 class Kitchen {
     private final int stations;
-    Kitchen(int stations) { this.stations = stations; }
-    int readyMinutes(Collection<Order> orders, List<OrderLine> newLines) {
-        int[] loads = new int[stations];
-        for (Order order : orders) {
-            if (order.status().id() <= 3) schedule(order.lines(), loads);
-        }
-        return schedule(newLines, loads);
+    Kitchen(int stations) {
+        if (stations < 1) throw new IllegalArgumentException("нужна хотя бы одна станция");
+        this.stations = stations;
     }
-    private int schedule(List<OrderLine> lines, int[] loads) {
+    int readyMinutes(Collection<List<Integer>> queue, List<OrderLine> newLines) {
+        int[] loads = new int[stations];
+        for (List<Integer> group : queue) schedule(group, loads);
         List<Integer> times = new ArrayList<>();
-        for (OrderLine line : lines) times.addAll(Collections.nCopies(line.quantity(), line.item().minutes()));
+        for (OrderLine line : newLines)
+            times.addAll(Collections.nCopies(line.quantity(), line.item().minutes()));
+        return schedule(times, loads);
+    }
+    private int schedule(List<Integer> times, int[] loads) {
         times.sort(Comparator.reverseOrder());
         int ready = 0;
         for (int minutes : times) {
             int best = 0;
-            for (int s = 1; s < loads.length; s++) {
-                if (loads[s] < loads[best]) best = s;
-            }
-            loads[best] += minutes;
+            for (int s = 1; s < loads.length; s++) if (loads[s] < loads[best]) best = s;
+            loads[best] = Math.addExact(loads[best], minutes);
             ready = Math.max(ready, loads[best]);
         }
         return ready;

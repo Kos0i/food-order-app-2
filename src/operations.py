@@ -115,13 +115,15 @@ def validate_order_lines(db, raw_lines):
         if not item["is_available"]:
             errors.append(f"позиция «{item['name']}» сейчас недоступна")
             continue
-        if not isinstance(quantity, int) or not 1 <= quantity <= MAX_QUANTITY_PER_LINE:
+        if type(quantity) is not int or not 1 <= quantity <= MAX_QUANTITY_PER_LINE:
             errors.append(
                 f"количество «{item['name']}» должно быть целым от 1 до {MAX_QUANTITY_PER_LINE}"
             )
             continue
         merged[item_id] = merged.get(item_id, 0) + quantity
 
+    if any(total > MAX_QUANTITY_PER_LINE for total in merged.values()):
+        errors.append(f"сумма порций одного блюда превышает {MAX_QUANTITY_PER_LINE}")
     if not merged and not errors:
         errors.append("заказ пуст")
     if errors:
@@ -236,6 +238,8 @@ def update_order_status(db, order_id, new_status_id):
     order = db["orders"].get(order_id)
     if order is None:
         return {"ok": False, "errors": [f"заказа №{order_id} нет"]}
+    if new_status_id not in db["order_statuses"]:
+        return {"ok": False, "errors": [f"неизвестный статус №{new_status_id}"]}
     old_status_id = order["status_id"]
     if (old_status_id, new_status_id) not in STATUS_TRANSITIONS:
         return {
